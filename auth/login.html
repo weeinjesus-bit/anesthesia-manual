@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ANE &amp; SUM · 직원 인증</title>
+<style>
+:root{--navy:#0B1D31;--blue:#14304F;--bg:#F2F1EB;--card:#FFFEFB;--border:#DCD8CF;--text:#1A2430;--muted:#6B7480;--green:#1E6E45}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,'Malgun Gothic',sans-serif;line-height:1.55}
+main{max-width:440px;margin:8vh auto;padding:18px}.panel{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px;box-shadow:0 4px 18px #0b1d3112}
+h1{font-size:1.25rem;color:var(--navy);margin:0 0 4px}.sub{color:var(--muted);font-size:.9rem;margin:0 0 22px}
+label{display:block;font-size:.88rem;font-weight:700;margin:14px 0 5px}input{width:100%;padding:12px;border:1px solid var(--border);border-radius:9px;font-size:1rem;background:#fff}
+button{width:100%;border:0;border-radius:9px;background:var(--blue);color:white;padding:13px;font-size:1rem;font-weight:700;margin-top:16px}
+button.secondary{background:#e8ebef;color:var(--navy)}button:disabled{opacity:.5}
+.msg{margin-top:14px;padding:11px;border-radius:8px;background:#eef1f4;font-size:.9rem;white-space:pre-wrap}.hidden{display:none}
+.notice{font-size:.78rem;color:var(--muted);margin-top:16px}
+</style>
+</head>
+<body>
+<main><section class="panel">
+<h1>ANE &amp; SUM</h1><p class="sub">마취진료지원 매뉴얼 · 직원 인증</p>
+<div id="emailStep">
+<label for="email">병원에서 확인 가능한 이메일</label>
+<input id="email" type="email" autocomplete="email" placeholder="이메일 주소" required>
+<button id="sendCode">인증 링크 받기</button>
+</div>
+<div id="requestStep" class="hidden">
+<p>이메일 인증이 완료되었습니다. 직원 정보를 입력하고 이용 승인을 신청해 주세요.</p>
+<label for="employeeNo">사번</label><input id="employeeNo" autocomplete="off" maxlength="20">
+<label for="fullName">이름</label><input id="fullName" autocomplete="name" maxlength="80">
+<label for="department">소속 부서</label><input id="department" maxlength="100" value="마취통증의학과">
+<button id="submitRequest">관리자 승인 신청</button>
+</div>
+<div id="message" class="msg" role="status" aria-live="polite">이용 신청 전 병원 내부 개인정보 및 정보보안 기준을 확인해 주세요.</div>
+<p class="notice">승인 전에는 매뉴얼 자료에 접근할 수 없습니다. 사번은 본인 확인을 위한 신청 정보이며, 이메일 인증만으로 직원 승인이 완료되는 것은 아닙니다.</p>
+</section></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="./config.js"></script>
+<script>
+(() => {
+  const cfg = window.ANE_AUTH_CONFIG;
+  const message = document.getElementById('message');
+  const emailStep = document.getElementById('emailStep');
+  const requestStep = document.getElementById('requestStep');
+  const say = (s) => { message.textContent = s; };
+  if (!cfg || !cfg.supabaseUrl || !cfg.supabaseAnonKey || cfg.supabaseUrl.includes('YOUR_')) {
+    say('설정이 필요합니다. auth/config.example.js를 config.js로 복사하고 Supabase 프로젝트 정보를 입력하세요.');
+    document.getElementById('sendCode').disabled = true;
+    return;
+  }
+  const client = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+  async function refresh() {
+    const {data:{session}} = await client.auth.getSession();
+    if (session) {
+      emailStep.classList.add('hidden');
+      requestStep.classList.remove('hidden');
+      say('이메일 인증이 완료되었습니다. 직원 정보를 입력해 주세요.');
+    }
+  }
+  document.getElementById('sendCode').addEventListener('click', async () => {
+    const email = document.getElementById('email').value.trim();
+    if (!email) return say('이메일 주소를 입력해 주세요.');
+    const {error} = await client.auth.signInWithOtp({email, options:{emailRedirectTo:location.href}});
+    say(error ? error.message : '인증 링크를 이메일로 보냈습니다. 메일을 확인하고 링크를 눌러 주세요.');
+  });
+  document.getElementById('submitRequest').addEventListener('click', async () => {
+    const {data:{user}} = await client.auth.getUser();
+    if (!user) return say('먼저 이메일 인증을 완료해 주세요.');
+    const args = {
+      p_employee_no:document.getElementById('employeeNo').value.trim(),
+      p_full_name:document.getElementById('fullName').value.trim(),
+      p_department:document.getElementById('department').value.trim()
+    };
+    const {data,error} = await client.rpc('request_manual_access',args);
+    if (error) return say('신청하지 못했습니다: ' + error.message);
+    const text = data === 'approved' ? '이미 승인된 계정입니다. 매뉴얼로 이동할 수 있습니다.' :
+      data === 'disabled' ? '현재 이용이 중지된 계정입니다. 관리자에게 문의해 주세요.' :
+      data === 'rejected' ? '신청이 반려된 상태입니다. 관리자에게 문의해 주세요.' :
+      '신청이 접수되었습니다. 관리자의 승인 후 매뉴얼을 이용할 수 있습니다.';
+    say(text);
+  });
+  client.auth.onAuthStateChange((_event, session) => {
+    if (session) refresh();
+  });
+  refresh();
+})();
+</script>
+</body></html>
