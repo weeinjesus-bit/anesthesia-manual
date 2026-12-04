@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ANE &amp; SUM · 관리자</title>
+<style>
+:root{--navy:#0B1D31;--blue:#14304F;--bg:#F2F1EB;--card:#FFFEFB;--border:#DCD8CF;--muted:#6B7480}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#1A2430;font-family:Arial,'Malgun Gothic',sans-serif;line-height:1.5}
+main{max-width:900px;margin:4vh auto;padding:16px}.panel{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:20px}
+h1{font-size:1.25rem;color:var(--navy)}button{border:0;border-radius:7px;padding:8px 11px;margin:2px;background:var(--blue);color:white}
+button.gray{background:#e8ebef;color:var(--navy)}table{width:100%;border-collapse:collapse;font-size:.88rem;margin-top:16px}
+th,td{text-align:left;padding:9px;border-bottom:1px solid var(--border)}th{background:#e7eaf0}
+#status{white-space:pre-wrap;color:var(--muted)}.wrap{overflow:auto}
+</style></head><body><main><section class="panel">
+<h1>ANE &amp; SUM · 직원 승인 관리</h1><p id="status">관리자 인증을 확인하고 있습니다.</p>
+<button id="reload">목록 새로고침</button><button id="logout" class="gray">로그아웃</button>
+<div class="wrap"><table><thead><tr><th>사번</th><th>이름</th><th>부서</th><th>상태</th><th>신청일</th><th>관리</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="./config.js"></script>
+<script>
+(() => {
+ const cfg=window.ANE_AUTH_CONFIG, status=document.getElementById('status'), rows=document.getElementById('rows');
+ if(!cfg||!cfg.supabaseUrl||!cfg.supabaseAnonKey||cfg.supabaseUrl.includes('YOUR_')){status.textContent='Supabase 설정이 필요합니다.';return;}
+ const db=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);
+ const say=s=>status.textContent=s;
+ async function load(){
+   rows.replaceChildren();
+   const {data:{user}}=await db.auth.getUser();
+   if(!user){say('관리자 계정으로 로그인해야 합니다. 먼저 auth/login.html에서 이메일 인증을 진행하세요.');return;}
+   const {data,error}=await db.rpc('admin_list_manual_access');
+   if(error){say('관리자 권한 확인 실패: '+error.message);return;}
+   say('관리자 인증 완료 · 신청 및 등록 사용자 '+data.length+'명');
+   for(const item of data){
+     const tr=document.createElement('tr');
+     [item.employee_no,item.full_name,item.department,item.status,new Date(item.requested_at).toLocaleString('ko-KR')].forEach(v=>{const td=document.createElement('td');td.textContent=v??'';tr.appendChild(td);});
+     const td=document.createElement('td');
+     [['승인','approved'],['반려','rejected'],['차단','disabled']].forEach(([label,value])=>{
+       const b=document.createElement('button');b.textContent=label;b.addEventListener('click',async()=>{
+         const {error}=await db.rpc('admin_set_manual_access',{p_user_id:item.user_id,p_status:value});
+         if(error){say('처리 실패: '+error.message);return;} await load();
+       });td.appendChild(b);
+     });
+     tr.appendChild(td);rows.appendChild(tr);
+   }
+ }
+ document.getElementById('reload').addEventListener('click',load);
+ document.getElementById('logout').addEventListener('click',async()=>{await db.auth.signOut();rows.replaceChildren();say('로그아웃했습니다.');});
+ load();
+})();
+</script></body></html>
